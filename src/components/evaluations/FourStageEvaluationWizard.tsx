@@ -698,7 +698,7 @@ export default function FourStageEvaluationWizard({
                 <span>
                   {evaluatedSessionIds.includes(selectedSessionId)
                     ? "Simpan Ulang Penilaian Narasumber"
-                    : "Simpan & Lanjut ke Tahap 2: Kualitas Penyelenggaraan"}
+                    : "Simpan & Lanjut"}
                 </span>
               </button>
               {stagesStatus.narasumber && (
@@ -814,9 +814,7 @@ export default function FourStageEvaluationWizard({
                 <span>
                   {stagesStatus.organizer
                     ? "Simpan Ulang Penyelenggara"
-                    : isUnderstandingEnabled
-                    ? "Simpan & Lanjut ke Tahap 3: Pemahaman Materi"
-                    : "Simpan & Lanjut ke Tahap 3: Survei SKM"}
+                    : "Simpan & Lanjut"}
                 </span>
               </button>
               {stagesStatus.organizer && (
@@ -916,7 +914,7 @@ export default function FourStageEvaluationWizard({
                 className="w-full sm:flex-1 py-3 bg-gradient-to-r from-gold-500 to-gold-400 hover:from-gold-400 text-oxford-950 font-bold rounded-xl text-xs flex items-center justify-center gap-2 shadow-md disabled:opacity-50 transition-all"
               >
                 {submitting ? <Loader2 size={16} className="animate-spin" /> : <ChevronRight size={16} />}
-                <span>{stagesStatus.understanding ? "Simpan Ulang Jawaban Pemahaman" : "Simpan & Lanjut ke Tahap 4: Survei SKM"}</span>
+                <span>{stagesStatus.understanding ? "Simpan Ulang Jawaban Pemahaman" : "Simpan & Lanjut"}</span>
               </button>
               {stagesStatus.understanding && (
                 <button

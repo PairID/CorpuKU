@@ -1,11 +1,10 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
     PlayCircle,
     FileText,
-    CheckCircle,
     ChevronLeft,
     ChevronDown,
     ChevronUp,
@@ -34,6 +33,7 @@ import FourStageEvaluationWizard from "@/components/evaluations/FourStageEvaluat
 import DocumentViewer from "@/components/lessons/DocumentViewer";
 import InlineQuizCard from "@/components/lessons/InlineQuizCard";
 import InlineDiscussionPanel from "@/components/lessons/InlineDiscussionPanel";
+import InteractiveInsightDonut from "@/components/lessons/InteractiveInsightDonut";
 import ThemeToggle from "@/components/ThemeToggle";
 import { CourseEvaluationConfig } from "@/lib/skm-constants";
 
@@ -205,11 +205,59 @@ export default function LearnClient({ course, courseContent, session, enrollment
         scrollToElement(`lesson-${lesson.id}`);
     };
 
-    const markLessonAsComplete = async (lessonId: string) => {
+    const mainScrollRef = useRef<HTMLDivElement | null>(null);
+    const autoCompletedRef = useRef<Set<string>>(new Set(enrollment?.completedLessons || []));
+
+    const markLessonAsComplete = async (lessonId: string, silent = false) => {
+        autoCompletedRef.current.add(lessonId);
         setCompletedLessons((prev) => ({ ...prev, [lessonId]: true }));
-        toast.success("Materi ditandai selesai!");
+        if (!silent) {
+            toast.success("Materi ditandai selesai!");
+        }
         await updateLessonProgress(course.id, lessonId, true);
     };
+
+    // Otomatis menandai materi non-kuis selesai saat di-scroll ke area pandang
+    useEffect(() => {
+        const rootEl = mainScrollRef.current;
+        if (!rootEl) return;
+
+        const timers = new Map<string, number>();
+        const observer = new IntersectionObserver(
+            (entries) => {
+                for (const entry of entries) {
+                    const lessonId = entry.target.getAttribute("data-auto-complete-lesson");
+                    if (!lessonId) continue;
+
+                    if (entry.isIntersecting && !autoCompletedRef.current.has(lessonId)) {
+                        if (!timers.has(lessonId)) {
+                            const timerId = window.setTimeout(() => {
+                                timers.delete(lessonId);
+                                if (!autoCompletedRef.current.has(lessonId)) {
+                                    void markLessonAsComplete(lessonId, true);
+                                }
+                            }, 500);
+                            timers.set(lessonId, timerId);
+                        }
+                    } else if (!entry.isIntersecting && timers.has(lessonId)) {
+                        window.clearTimeout(timers.get(lessonId));
+                        timers.delete(lessonId);
+                    }
+                }
+            },
+            { root: rootEl, threshold: 0.2 }
+        );
+
+        const targets = rootEl.querySelectorAll("[data-auto-complete-lesson]");
+        targets.forEach((el) => observer.observe(el));
+
+        return () => {
+            observer.disconnect();
+            timers.forEach((t) => window.clearTimeout(t));
+            timers.clear();
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [course.id, courseContent.length]);
 
     const totalLessons = courseContent.reduce((sum, mod) => sum + mod.lessons.length, 0);
     const completedCount = Object.keys(completedLessons).filter((id) => completedLessons[id]).length;
@@ -224,6 +272,31 @@ export default function LearnClient({ course, courseContent, session, enrollment
     const quizLessons = allLessons.filter((l) => l.type === "quiz");
     const allQuizzesPassed =
         quizLessons.length === 0 ? true : quizLessons.every((l) => Boolean(completedLessons[l.id]));
+    const quizPercent =
+        quizLessons.length === 0
+            ? 100
+            : Math.round(
+                  (quizLessons.filter((l) => Boolean(completedLessons[l.id])).length /
+                      quizLessons.length) *
+                      100
+              );
+    const attendancePercent = Math.min(
+        100,
+        Math.max(0, Math.round(attendanceStats.attendancePercentage))
+    );
+    const evalStageFlags = [
+        Boolean(enrollment?.evalNarasumberCompleted),
+        Boolean(enrollment?.evalOrganizerCompleted),
+        ...(course.evaluationConfig?.enableUnderstanding
+            ? [Boolean(enrollment?.evalUnderstandingCompleted)]
+            : []),
+        Boolean(enrollment?.evalSkmCompleted),
+    ];
+    const evalPercent = attendanceStats.allEvaluationsCompleted
+        ? 100
+        : Math.round(
+              (evalStageFlags.filter(Boolean).length / evalStageFlags.length) * 100
+          );
     const attendanceThreshold = Number(
         enrollment?.attendanceThreshold ?? course.attendanceThreshold ?? 80
     );
@@ -365,9 +438,6 @@ export default function LearnClient({ course, courseContent, session, enrollment
                             <h2 className="font-sans font-bold text-oxford-900 dark:text-white text-sm">
                                 Daftar Isi Pembelajaran
                             </h2>
-                            <p className="text-[11px] text-oxford-500 dark:text-oxford-400 mt-0.5">
-                                {completedCount}/{totalLessons} materi selesai
-                            </p>
                         </div>
                         <button
                             type="button"
@@ -379,7 +449,7 @@ export default function LearnClient({ course, courseContent, session, enrollment
                         </button>
                     </div>
 
-                    <div className="flex-1 overflow-y-auto custom-scrollbar">
+                    <div className="flex-1 overflow-y-auto custom-scrollbar p-3 space-y-3 bg-oxford-50/50 dark:bg-oxford-950/30">
                         {courseContent.map((module) => {
                             const isExpanded = !!expandedModules[module.id];
                             const modCompletedCount = module.lessons.filter((l) => completedLessons[l.id]).length;
@@ -389,37 +459,38 @@ export default function LearnClient({ course, courseContent, session, enrollment
                             return (
                                 <div
                                     key={module.id}
-                                    className="border-b border-oxford-100 dark:border-oxford-800 last:border-0"
+                                    className={`rounded-2xl overflow-hidden transition-all shadow-[0_6px_20px_-6px_rgba(15,23,42,0.12),0_2px_6px_-2px_rgba(15,23,42,0.06)] dark:shadow-[0_8px_24px_-6px_rgba(0,0,0,0.5)] ${
+                                        isModAllDone
+                                            ? "bg-emerald-50 dark:bg-emerald-950/35"
+                                            : "bg-white dark:bg-[#1B2236]"
+                                    }`}
                                 >
                                     <button
                                         type="button"
                                         onClick={() => toggleModule(module.id)}
-                                        className={`w-full text-left px-5 py-3.5 flex items-center justify-between transition-all ${
+                                        className={`w-full text-left px-4 py-3.5 flex items-center justify-between transition-all ${
                                             isModAllDone
-                                                ? "bg-emerald-50/60 dark:bg-emerald-950/20"
-                                                : "hover:bg-oxford-50 dark:hover:bg-oxford-900"
+                                                ? "bg-emerald-100/70 dark:bg-emerald-900/35"
+                                                : "hover:bg-oxford-50/80 dark:hover:bg-oxford-900/60"
                                         }`}
                                     >
                                         <div className="flex-1 min-w-0 pr-2">
-                                            <h3 className="font-sans font-bold text-sm truncate text-oxford-900 dark:text-white">
+                                            <h3
+                                                className={`font-sans font-bold text-sm truncate ${
+                                                    isModAllDone
+                                                        ? "text-emerald-950 dark:text-emerald-100"
+                                                        : "text-oxford-900 dark:text-white"
+                                                }`}
+                                            >
                                                 {module.title}
                                             </h3>
-                                            <div className="flex items-center gap-2 mt-0.5 flex-wrap">
-                                                <span
-                                                    className={`text-[10px] font-sans font-bold px-1.5 py-0.5 rounded ${
-                                                        isModAllDone
-                                                            ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/60 dark:text-emerald-300"
-                                                            : "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"
-                                                    }`}
-                                                >
-                                                    {modCompletedCount}/{module.lessons.length} Selesai
-                                                </span>
-                                                {module.isLocked && (
+                                            {module.isLocked && (
+                                                <div className="mt-1">
                                                     <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 text-[10px] font-bold">
                                                         <Lock size={10} /> Terkunci
                                                     </span>
-                                                )}
-                                            </div>
+                                                </div>
+                                            )}
                                         </div>
                                         {isExpanded ? (
                                             <ChevronUp size={16} className="text-oxford-400" />
@@ -437,11 +508,10 @@ export default function LearnClient({ course, courseContent, session, enrollment
                                                 transition={{ duration: 0.2 }}
                                                 className="overflow-hidden"
                                             >
-                                                <ul className="pb-2 px-2 space-y-1">
+                                                <ul className="p-2 space-y-1.5">
                                                     {module.lessons.map((lesson) => {
                                                         const isActive = activeLessonId === lesson.id;
                                                         const isCompleted = Boolean(completedLessons[lesson.id]);
-                                                    const isAttended = Boolean(attendedLessons[lesson.id]);
 
                                                         return (
                                                             <li key={lesson.id}>
@@ -454,14 +524,14 @@ export default function LearnClient({ course, courseContent, session, enrollment
                                                                             module.lockReason
                                                                         )
                                                                     }
-                                                                    className={`w-full text-left px-3 py-2.5 rounded-xl flex items-start transition-all border ${
+                                                                    className={`w-full text-left px-3 py-2.5 rounded-xl flex items-start transition-all ${
                                                                         module.isLocked
-                                                                            ? "opacity-60 cursor-not-allowed bg-oxford-50/40 dark:bg-oxford-950/40 border-transparent"
+                                                                            ? "opacity-60 cursor-not-allowed bg-oxford-50/40 dark:bg-oxford-950/40"
                                                                             : isCompleted
-                                                                            ? "bg-emerald-50/90 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800/70 hover:bg-emerald-100/70 dark:hover:bg-emerald-950/50"
+                                                                            ? "bg-emerald-100/80 dark:bg-emerald-900/40 hover:bg-emerald-200/70 dark:hover:bg-emerald-900/60"
                                                                             : isActive
-                                                                            ? "bg-amber-50 dark:bg-amber-950/25 border-amber-300 dark:border-amber-700"
-                                                                            : "bg-white dark:bg-[#161B2A] border-oxford-100 dark:border-oxford-800 hover:border-amber-300 hover:bg-amber-50/40 dark:hover:bg-oxford-900"
+                                                                            ? "bg-amber-50 dark:bg-amber-950/30"
+                                                                            : "bg-oxford-50/60 dark:bg-oxford-900/40 hover:bg-amber-50/60 dark:hover:bg-oxford-800/60"
                                                                     }`}
                                                                 >
                                                                     <div
@@ -469,14 +539,12 @@ export default function LearnClient({ course, courseContent, session, enrollment
                                                                             module.isLocked
                                                                                 ? "text-rose-500"
                                                                                 : isCompleted
-                                                                                ? "text-emerald-600 dark:text-emerald-400"
+                                                                                ? "text-emerald-700 dark:text-emerald-300"
                                                                                 : "text-amber-600 dark:text-amber-400"
                                                                         }`}
                                                                     >
                                                                         {module.isLocked ? (
                                                                             <Lock size={15} />
-                                                                        ) : isCompleted ? (
-                                                                            <CheckCircle2 size={15} />
                                                                         ) : lesson.type === "video" ? (
                                                                             <PlayCircle size={15} />
                                                                         ) : lesson.type === "quiz" ? (
@@ -497,19 +565,8 @@ export default function LearnClient({ course, courseContent, session, enrollment
                                                                         >
                                                                             {cleanLessonTitle(lesson.title, lesson.type)}
                                                                         </div>
-                                                                        <div className="text-[10px] mt-1 flex flex-wrap items-center gap-1.5">
-                                                                            <span className="text-oxford-500 dark:text-oxford-400">
-                                                                                {getLessonTypeLabel(lesson.type)}
-                                                                            </span>
-                                                                            <span
-                                                                                className={`px-1.5 py-0.5 rounded font-bold ${
-                                                                                    isCompleted
-                                                                                        ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/60 dark:text-emerald-300"
-                                                                                        : "bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-300"
-                                                                                }`}
-                                                                            >
-                                                                                {isCompleted ? "Selesai" : "Belum"}
-                                                                            </span>
+                                                                        <div className="text-[10px] mt-0.5 text-oxford-500 dark:text-oxford-400">
+                                                                            {getLessonTypeLabel(lesson.type)}
                                                                         </div>
                                                                     </div>
                                                                 </button>
@@ -675,15 +732,12 @@ export default function LearnClient({ course, courseContent, session, enrollment
                 </div>
 
                 {/* Main Content Area — ONE PAGE (Materi per Modul -> Evaluasi -> Sertifikat) */}
-                <div className="flex-1 overflow-y-auto bg-oxford-50/70 dark:bg-oxford-950 scroll-smooth">
+                <div ref={mainScrollRef} className="flex-1 overflow-y-auto bg-oxford-50/70 dark:bg-oxford-950 scroll-smooth">
                     <div className="max-w-4xl mx-auto w-full p-4 md:p-8 space-y-8 pb-24">
                         {/* Header Ringkasan & Quick-Jump One Page */}
                         <section className="rounded-2xl bg-gradient-to-br from-oxford-950 via-oxford-900 to-oxford-950 text-white p-6 md:p-7 shadow-lg border border-oxford-800">
                             <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
                                 <div>
-                                    <div className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest text-gold-400 mb-2">
-                                        <Sparkles size={13} /> Halaman Belajar Terpadu (Single Page)
-                                    </div>
                                     <h2 className="text-xl md:text-2xl font-serif font-bold leading-snug">
                                         {course.title}
                                     </h2>
@@ -799,7 +853,7 @@ export default function LearnClient({ course, courseContent, session, enrollment
                                                     <div>
                                                         <div className="text-xs font-bold uppercase tracking-wider">
                                                             {modPendingAttCount === 0
-                                                                ? `Presensi Modul Lengkap (${modAttendanceLessons.length}/${modAttendanceLessons.length} Sesi)`
+                                                                ? "Sudah Presensi"
                                                                 : `Modul Wajib Presensi (${modPendingAttCount} Sesi Belum Presensi)`}
                                                         </div>
                                                         <p className="text-[11px] text-oxford-600 dark:text-oxford-300 mt-0.5">
@@ -848,6 +902,7 @@ export default function LearnClient({ course, courseContent, session, enrollment
                                                         <article
                                                             key={lesson.id}
                                                             id={`lesson-${lesson.id}`}
+                                                            data-auto-complete-lesson={lesson.type !== "quiz" ? lesson.id : undefined}
                                                             onClick={() => setActiveLessonId(lesson.id)}
                                                             className={`rounded-2xl overflow-hidden transition-all scroll-mt-20 shadow-[0_8px_24px_-6px_rgba(15,23,42,0.09),0_2px_6px_-2px_rgba(15,23,42,0.04)] dark:shadow-[0_10px_28px_-6px_rgba(0,0,0,0.45)] ${
                                                                 isCompleted
@@ -944,22 +999,7 @@ export default function LearnClient({ course, courseContent, session, enrollment
                                                                     />
                                                                 )}
 
-                                                                {/* Tombol Tandai Selesai (hanya tampil jika belum selesai) */}
-                                                                {lesson.type !== "quiz" && !isCompleted && (
-                                                                    <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2">
-                                                                        <p className="text-xs text-oxford-500 dark:text-oxford-400">
-                                                                            Sudah selesai membaca/menyimak materi ini?
-                                                                        </p>
-                                                                        <button
-                                                                            type="button"
-                                                                            onClick={() => void markLessonAsComplete(lesson.id)}
-                                                                            className="px-6 py-2.5 rounded-full font-sans text-xs font-bold transition-all flex items-center gap-2 shrink-0 bg-gold-500 text-oxford-950 hover:bg-gold-400 shadow-md shadow-gold-500/20 active:scale-95"
-                                                                        >
-                                                                            <CheckCircle size={16} />
-                                                                            Tandai Selesai
-                                                                        </button>
-                                                                    </div>
-                                                                )}
+                                                                {/* Tombol Tandai Selesai disembunyikan sementara — non-kuis otomatis selesai saat di-scroll */}
 
                                                                 {/* Diskusi Pelajaran (Collapsible) */}
                                                                 <InlineDiscussionPanel
@@ -1063,152 +1103,65 @@ export default function LearnClient({ course, courseContent, session, enrollment
                         {/* BAGIAN 3: SERTIFIKAT PELATIHAN (PALING BAWAH) */}
                         <section
                             id="section-sertifikat"
-                            className={`rounded-3xl p-5 md:p-7 scroll-mt-20 transition-all shadow-[0_14px_38px_-12px_rgba(15,23,42,0.12),0_4px_12px_-4px_rgba(15,23,42,0.06)] dark:shadow-[0_16px_40px_-12px_rgba(0,0,0,0.55)] ${
+                            className={`rounded-3xl p-4 sm:p-6 md:p-8 scroll-mt-20 transition-all shadow-[0_14px_38px_-12px_rgba(15,23,42,0.12),0_4px_12px_-4px_rgba(15,23,42,0.06)] dark:shadow-[0_16px_40px_-12px_rgba(0,0,0,0.55)] ${
                                 canOpenCertificate
-                                    ? "bg-gradient-to-br from-emerald-50 to-green-50/70 dark:from-[#11221C] dark:to-[#0F1F1A]"
-                                    : "bg-white dark:bg-[#141926]"
+                                    ? "bg-emerald-50/80 dark:bg-[#11221C]"
+                                    : "bg-amber-50/75 dark:bg-[#1E1710]"
                             }`}
                         >
-                            <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-5">
-                                <div className="flex items-start gap-4">
-                                    <div
-                                        className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 ${
-                                            canOpenCertificate
-                                                ? "bg-emerald-600 text-white shadow-md shadow-emerald-600/20"
-                                                : "bg-amber-100 text-amber-700 dark:bg-amber-900/50 dark:text-amber-300"
-                                        }`}
+                            {/* Tombol Unduh Sertifikat */}
+                            <div className="flex justify-center">
+                                {canOpenCertificate && enrollment?.id ? (
+                                    <Link
+                                        href={`/dashboard/certificates/${enrollment.id}`}
+                                        className="inline-flex items-center gap-3 px-10 py-4.5 sm:px-11 sm:py-5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-base md:text-lg font-bold shadow-[0_14px_30px_-6px_rgba(5,150,105,0.45),0_6px_14px_-4px_rgba(15,23,42,0.18)] hover:-translate-y-0.5 transition-all active:scale-95"
                                     >
                                         <Award size={24} />
-                                    </div>
-                                    <div>
-                                        <div className="text-[11px] font-bold uppercase tracking-wider text-oxford-400">
-                                            Tahap Akhir · Sertifikat Resmi
-                                        </div>
-                                        <h3 className="text-lg md:text-xl font-serif font-bold text-oxford-950 dark:text-white">
-                                            {canOpenCertificate
-                                                ? "Selamat! Sertifikat Pelatihan Siap Diunduh"
-                                                : "Sertifikat Pelatihan Belum Terbuka"}
-                                        </h3>
-                                        <p className="text-xs md:text-sm text-oxford-600 dark:text-oxford-300 mt-1">
-                                            {canOpenCertificate
-                                                ? "Seluruh persyaratan materi, kuis, dan evaluasi telah terpenuhi."
-                                                : "Lengkapi seluruh checklist persyaratan di bawah ini untuk mengunduh sertifikat Anda."}
-                                        </p>
-                                    </div>
-                                </div>
-
-                                <div className="flex flex-wrap items-center gap-3 shrink-0">
-                                    {canOpenCertificate && enrollment?.id ? (
-                                        <Link
-                                            href={`/dashboard/certificates/${enrollment.id}`}
-                                            className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold shadow-lg shadow-emerald-600/20 transition-all active:scale-95"
-                                        >
-                                            <Award size={18} />
-                                            Lihat / Unduh Sertifikat
-                                            <ExternalLink size={15} />
-                                        </Link>
-                                    ) : isClassical && !statementAccepted ? (
-                                        <button
-                                            type="button"
-                                            onClick={() => setIsVerificationModalOpen(true)}
-                                            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-gold-500 hover:bg-gold-400 text-oxford-950 text-xs font-bold shadow-md"
-                                        >
-                                            Verifikasi Data Profil
-                                        </button>
-                                    ) : null}
-
-                                    {enrollment?.id && (
-                                        <Link
-                                            href={`/dashboard/courses/${enrollment.id}/progress`}
-                                            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full border border-oxford-200 dark:border-oxford-700 text-xs font-bold text-oxford-700 dark:text-oxford-200 hover:bg-oxford-50 dark:hover:bg-oxford-900"
-                                        >
-                                            <ClipboardCheck size={14} /> Detail Progres
-                                        </Link>
-                                    )}
-                                </div>
+                                        <span>Unduh Sertifikat</span>
+                                    </Link>
+                                ) : (
+                                    <button
+                                        type="button"
+                                        disabled
+                                        className="inline-flex items-center gap-3 px-10 py-4.5 sm:px-11 sm:py-5 rounded-2xl bg-amber-200/90 dark:bg-amber-900/40 text-amber-900 dark:text-amber-200 text-base md:text-lg font-bold shadow-[0_12px_28px_-6px_rgba(217,119,6,0.28),0_4px_10px_-3px_rgba(15,23,42,0.12)] cursor-not-allowed opacity-90"
+                                    >
+                                        <Lock size={22} />
+                                        <span>Unduh Sertifikat</span>
+                                    </button>
+                                )}
                             </div>
 
-                            {/* Checklist Syarat Sertifikat */}
-                            <div className="mt-5 pt-5 border-t border-oxford-200/70 dark:border-oxford-800 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                                <div
-                                    className={`p-3 rounded-xl border text-xs flex items-center gap-2.5 ${
-                                        progressPercent === 100
-                                            ? "bg-emerald-100/70 dark:bg-emerald-900/30 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200"
-                                            : "bg-amber-50 dark:bg-amber-950/20 border-amber-200 dark:border-amber-800/60 text-amber-900 dark:text-amber-200"
-                                    }`}
-                                >
-                                    {progressPercent === 100 ? (
-                                        <CheckCircle2 size={16} className="text-emerald-600 shrink-0" />
-                                    ) : (
-                                        <AlertCircle size={16} className="text-amber-600 shrink-0" />
-                                    )}
-                                    <span>
-                                        Materi: <strong>{progressPercent}%</strong>
-                                    </span>
-                                </div>
-
-                                <div
-                                    className={`p-3 rounded-xl border text-xs flex items-center gap-2.5 ${
-                                        allQuizzesPassed
-                                            ? "bg-emerald-100/70 dark:bg-emerald-900/30 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200"
-                                            : "bg-amber-50 dark:bg-amber-950/20 border-amber-200 dark:border-amber-800/60 text-amber-900 dark:text-amber-200"
-                                    }`}
-                                >
-                                    {allQuizzesPassed ? (
-                                        <CheckCircle2 size={16} className="text-emerald-600 shrink-0" />
-                                    ) : (
-                                        <AlertCircle size={16} className="text-amber-600 shrink-0" />
-                                    )}
-                                    <span>
-                                        Kuis: <strong>{allQuizzesPassed ? "Lulus" : "Belum Lulus"}</strong>
-                                    </span>
-                                </div>
-
-                                {isClassical && (
-                                    <>
-                                        <div
-                                            className={`p-3 rounded-xl border text-xs flex items-center gap-2.5 ${
-                                                isAttendanceSufficient
-                                                    ? "bg-emerald-100/70 dark:bg-emerald-900/30 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200"
-                                                    : "bg-amber-50 dark:bg-amber-950/20 border-amber-200 dark:border-amber-800/60 text-amber-900 dark:text-amber-200"
-                                            }`}
-                                        >
-                                            {isAttendanceSufficient ? (
-                                                <CheckCircle2 size={16} className="text-emerald-600 shrink-0" />
-                                            ) : (
-                                                <AlertCircle size={16} className="text-amber-600 shrink-0" />
-                                            )}
-                                            <span>
-                                                Presensi:{" "}
-                                                <strong>
-                                                    {attendanceStats.attendancePercentage}%/{attendanceThreshold}%
-                                                </strong>
-                                            </span>
-                                        </div>
-
-                                        <div
-                                            className={`p-3 rounded-xl border text-xs flex items-center gap-2.5 ${
-                                                attendanceStats.allEvaluationsCompleted && statementAccepted
-                                                    ? "bg-emerald-100/70 dark:bg-emerald-900/30 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200"
-                                                    : "bg-amber-50 dark:bg-amber-950/20 border-amber-200 dark:border-amber-800/60 text-amber-900 dark:text-amber-200"
-                                            }`}
-                                        >
-                                            {attendanceStats.allEvaluationsCompleted && statementAccepted ? (
-                                                <CheckCircle2 size={16} className="text-emerald-600 shrink-0" />
-                                            ) : (
-                                                <AlertCircle size={16} className="text-amber-600 shrink-0" />
-                                            )}
-                                            <span>
-                                                Evaluasi &amp; Data:{" "}
-                                                <strong>
-                                                    {attendanceStats.allEvaluationsCompleted && statementAccepted
-                                                        ? "Lengkap"
-                                                        : "Belum Lengkap"}
-                                                </strong>
-                                            </span>
-                                        </div>
-                                    </>
-                                )}
+                            {/* Interactive Insight Donut per bagian (Ungu, Biru, Hijau, Pink-Oranye) */}
+                            <div className="mt-5 sm:mt-6">
+                                <InteractiveInsightDonut
+                                    scrollRootRef={mainScrollRef}
+                                    items={[
+                                        {
+                                            name: "Materi",
+                                            percent: progressPercent,
+                                            done: progressPercent === 100,
+                                        },
+                                        {
+                                            name: "Kuis",
+                                            percent: quizPercent,
+                                            done: allQuizzesPassed,
+                                        },
+                                        ...(isClassical
+                                            ? [
+                                                  {
+                                                      name: "Presensi",
+                                                      percent: attendancePercent,
+                                                      done: isAttendanceSufficient,
+                                                  },
+                                                  {
+                                                      name: "Evaluasi",
+                                                      percent: evalPercent,
+                                                      done: attendanceStats.allEvaluationsCompleted,
+                                                  },
+                                              ]
+                                            : []),
+                                    ]}
+                                />
                             </div>
                         </section>
                     </div>
