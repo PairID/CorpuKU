@@ -1044,6 +1044,10 @@ export async function getCoursesWithStats(): Promise<Array<CourseRecord & { inst
                     GROUP BY course_id
                 ) e ON e.course_id = c.id
                 WHERE c.instructor_id = ${session.user.id}
+                   OR EXISTS (
+                       SELECT 1 FROM course_staff_assignments csa
+                       WHERE csa.course_id = c.id AND csa.user_id = ${session.user.id}
+                   )
                 ORDER BY c.created_at DESC
               `;
 

@@ -4,6 +4,8 @@ import DashboardClient, { UserSession } from "./dashboard-client";
 import { getAuthSession } from "@/app/actions/auth";
 import { redirect } from "next/navigation";
 
+export const dynamic = "force-dynamic";
+
 export default async function StudentDashboardPage() {
     const auth = await getAuthSession();
     if (!auth) redirect("/login");

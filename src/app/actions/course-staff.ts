@@ -118,6 +118,9 @@ export async function assignCourseStaff(payload: {
 
     revalidatePath(`/admin/courses/${courseId}`);
     revalidatePath(`/admin/courses/${courseId}/edit`);
+    revalidatePath("/dashboard");
+    revalidatePath("/instructor");
+    revalidatePath("/instructor/courses");
     return { success: true };
   } catch (err: unknown) {
     console.error("assignCourseStaff error:", err);
@@ -155,6 +158,9 @@ export async function removeCourseStaff(payload: {
 
     revalidatePath(`/admin/courses/${courseId}`);
     revalidatePath(`/admin/courses/${courseId}/edit`);
+    revalidatePath("/dashboard");
+    revalidatePath("/instructor");
+    revalidatePath("/instructor/courses");
     return { success: true };
   } catch (err: unknown) {
     console.error("removeCourseStaff error:", err);
