@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { BookOpen, LayoutDashboard, Settings, PlusCircle, Activity, Layers, Radio, BarChart3 } from "lucide-react";
+import { BookOpen, LayoutDashboard, Settings, PlusCircle, Activity, Layers, Radio, BarChart3, Award } from "lucide-react";
 import { getCoursesWithStats } from "@/app/actions/courses";
 import { getStaffManagedCourses } from "@/app/actions/course-staff";
 import { getAuthSession } from "@/app/actions/auth";
@@ -137,14 +137,18 @@ export default async function InstructorDashboard() {
                                             >
                                                 <BarChart3 size={14} /> Analitik
                                             </Link>
-                                            {mc.staffRole === "course_manager" && (
-                                                <Link
-                                                    href={`/admin/courses/${mc.id}/content`}
-                                                    className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition-colors flex items-center gap-1.5"
-                                                >
-                                                    <Layers size={14} /> Materi
-                                                </Link>
-                                            )}
+                                            <Link
+                                                href={`/admin/courses/${mc.id}/content`}
+                                                className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition-colors flex items-center gap-1.5"
+                                            >
+                                                <Layers size={14} /> Materi
+                                            </Link>
+                                            <Link
+                                                href={`/admin/courses/${mc.id}/certificates`}
+                                                className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition-colors flex items-center gap-1.5"
+                                            >
+                                                <Award size={14} /> Sertifikat
+                                            </Link>
                                         </div>
                                     </div>
                                 ))}

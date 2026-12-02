@@ -9,7 +9,7 @@ import ContentBuilder, { type CourseContentModule } from "./content-builder";
 export default async function CourseContentPage({ params }: { params: Promise<{ id: string }> }) {
     const { id } = await params;
 
-    const auth = await verifyCourseStaffAccess(id, ["course_manager"]);
+    const auth = await verifyCourseStaffAccess(id, ["course_manager", "class_officer"]);
     if (!auth.authorized) {
         redirect("/dashboard");
     }
