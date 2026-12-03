@@ -143,16 +143,12 @@ body {
   animation: slide-in-right 0.3s ease-out forwards;
 }
 
-/* Hide scrollbar for Chrome, Safari and Opera */
-html::-webkit-scrollbar,
-body::-webkit-scrollbar,
-.no-scrollbar::-webkit-scrollbar {
+/* Hide scrollbar globally across all scrollable containers while keeping scroll behavior */
+*::-webkit-scrollbar {
   display: none;
 }
 
-/* Hide scrollbar for IE, Edge and Firefox */
-html,
-body,
+*,
 .no-scrollbar {
   -ms-overflow-style: none;  /* IE and Edge */
   scrollbar-width: none;  /* Firefox */
