@@ -104,7 +104,7 @@ function RegisterForm() {
             </div>
 
             {/* Right Form Section */}
-            <div className="w-full lg:w-1/2 flex flex-col px-8 sm:px-16 md:px-24 py-10 lg:py-16 overflow-y-auto">
+            <div className="w-full lg:w-1/2 flex flex-col px-8 sm:px-16 md:px-24 py-10 lg:py-16 overflow-y-auto no-scrollbar">
                 <div className="max-w-md w-full mx-auto my-auto">
                     <Link href="/" className="flex items-center gap-2 mb-10">
                         <div className="w-10 h-10 bg-gold-500 text-oxford-900 dark:text-white rounded-lg flex items-center justify-center">
